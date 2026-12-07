@@ -1,16 +1,13 @@
 import os
 import time
 import threading
+import requests
 from flask import Flask
 import telebot
 from telebot import types
-import g4f
-from g4f.client import Client
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
-
 bot = telebot.TeleBot(BOT_TOKEN)
-ai_client = Client()
 
 chat_histories = {}
 users_db = {}
@@ -21,14 +18,6 @@ SYSTEM_PROMPT = (
     "Sen foydalanuvchilarga yordam beruvchi aqlli, samimiy va bilimdon AI yordamchisan. "
     "Barcha savollarga faqat o'zbek tilida (lotin alifbosida), aniq, tushunarli va ravon javob ber."
 )
-
-# Eng tez va API kalitsiz barqaror ishlaydigan provayderlar
-PROVIDERS_AND_MODELS = [
-    (g4f.Provider.PollinationsAI, "openai"),
-    (g4f.Provider.PollinationsAI, "llama"),
-    (g4f.Provider.Blackbox, "blackboxai"),
-    (g4f.Provider.DDG, "gpt-4o-mini"),
-]
 
 app = Flask(__name__)
 
@@ -56,6 +45,28 @@ def get_admin_keyboard():
     btn4 = types.KeyboardButton("❌ Panelni yopish")
     markup.add(btn1, btn2, btn3, btn4)
     return markup
+
+def ask_free_ai(messages):
+    url = "https://pollinations.ai"
+    headers = {"Content-Type": "application/json"}
+    # Avval openai, ishlamasa llama modelini sinaymiz
+    for model_name in ["openai", "llama", "mistral"]:
+        try:
+            payload = {
+                "model": model_name,
+                "messages": messages,
+                "private": True
+            }
+            resp = requests.post(url, json=payload, headers=headers, timeout=20)
+            if resp.status_code == 200:
+                data = resp.json()
+                reply = data.get("choices", [{}])[0].get("message", {}).get("content")
+                if reply:
+                    return reply
+        except Exception as e:
+            print(f"Model xatosi ({model_name}): {e}")
+            continue
+    return None
 
 @bot.message_handler(commands=['start'])
 def send_welcome(message):
@@ -154,20 +165,7 @@ def handle_all_messages(message):
 
     messages_to_send = [{"role": "system", "content": SYSTEM_PROMPT}] + chat_histories[chat_id]
 
-    ai_reply = None
-    for provider, model_name in PROVIDERS_AND_MODELS:
-        try:
-            response = ai_client.chat.completions.create(
-                model=model_name,
-                provider=provider,
-                messages=messages_to_send
-            )
-            if response and response.choices and response.choices[0].message.content:
-                ai_reply = response.choices[0].message.content
-                break
-        except Exception as e:
-            print(f"Provayder xatosi ({model_name}): {e}")
-            continue
+    ai_reply = ask_free_ai(messages_to_send)
 
     if ai_reply:
         chat_histories[chat_id].append({"role": "assistant", "content": ai_reply})
@@ -175,7 +173,7 @@ def handle_all_messages(message):
             bot.reply_to(message, ai_reply[i:i+4000])
     else:
         chat_histories[chat_id].pop()
-        bot.reply_to(message, "⚠️ Server hozir band, iltimos xabaringizni qayta yuboring.")
+        bot.reply_to(message, "⚠️ Server hozir band, 5 soniyadan keyin qayta yozing.")
 
 if __name__ == "__main__":
     threading.Thread(target=run_web, daemon=True).start()
