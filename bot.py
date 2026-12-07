@@ -1,5 +1,6 @@
 import os
 import time
+import random
 import threading
 import urllib.parse
 import requests
@@ -48,36 +49,44 @@ def get_admin_keyboard():
     return markup
 
 def ask_free_ai(messages, user_text):
-    # 1-usul: Rasmiy OpenAI-mos Pollinations endpointi
-    url = "https://text.pollinations.ai/openai"
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    }
+    
+    # 1-usul: Rasmiy OpenAI endpointi
+    url = "https://pollinations.ai"
     for model_name in ["openai", "openai-fast", "llama", "mistral"]:
         try:
             payload = {
                 "model": model_name,
                 "messages": messages,
+                "seed": random.randint(1, 999999),
                 "private": True
             }
-            resp = requests.post(url, json=payload, headers=headers, timeout=20)
+            resp = requests.post(url, json=payload, headers=headers, timeout=25)
             if resp.status_code == 200:
                 data = resp.json()
                 reply = data.get("choices", [{}])[0].get("message", {}).get("content")
-                if reply:
+                if reply and "rate limit" not in reply.lower():
                     return reply
-        except Exception as e:
-            print(f"POST xatosi ({model_name}): {e}")
+        except Exception:
+            time.sleep(1)
             continue
 
-    # 2-usul: Zaxira to'g'ridan-to'g'ri GET endpoint
-    try:
-        prompt = f"{SYSTEM_PROMPT}\n\nFoydalanuvchi savoli: {user_text}"
-        encoded_prompt = urllib.parse.quote(prompt)
-        get_url = f"https://text.pollinations.ai/{encoded_prompt}?model=openai"
-        resp = requests.get(get_url, timeout=20)
-        if resp.status_code == 200 and resp.text.strip():
-            return resp.text.strip()
-    except Exception as e:
-        print(f"GET xatosi: {e}")
+    # 2-usul: Zaxira GET endpoint
+    for model_name in ["openai", "llama", "mistral"]:
+        try:
+            prompt = f"{SYSTEM_PROMPT}\n\nSavol: {user_text}"
+            encoded_prompt = urllib.parse.quote(prompt)
+            seed = random.randint(1, 999999)
+            get_url = f"https://pollinations.ai{encoded_prompt}?model={model_name}&seed={seed}"
+            resp = requests.get(get_url, headers=headers, timeout=25)
+            if resp.status_code == 200 and resp.text.strip():
+                return resp.text.strip()
+        except Exception:
+            time.sleep(1)
+            continue
 
     return None
 
@@ -104,7 +113,6 @@ def handle_all_messages(message):
     user_id = message.from_user.id
     text = message.text or ""
 
-    # Admin panel (Maxfiy so'z: Aliboss)
     if text.strip() == "Aliboss":
         admin_sessions.add(user_id)
         bot.send_message(
