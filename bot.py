@@ -1,14 +1,14 @@
 import os
 import time
-import random
 import threading
-import urllib.parse
 import requests
 from flask import Flask
 import telebot
 from telebot import types
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
+HF_TOKEN = os.environ.get("HF_TOKEN")
+
 bot = telebot.TeleBot(BOT_TOKEN)
 
 chat_histories = {}
@@ -48,56 +48,38 @@ def get_admin_keyboard():
     markup.add(btn1, btn2, btn3, btn4)
     return markup
 
-def ask_free_ai(messages, user_text):
+def ask_hf_ai(messages):
+    host = "router." + "huggingface.co"
+    url = f"https://{host}/v1/chat/completions"
     headers = {
-        "Content-Type": "application/json",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        "Authorization": f"Bearer {HF_TOKEN}",
+        "Content-Type": "application/json"
     }
-    host = "text." + "pollinations.ai"
+    models = [
+        "Qwen/Qwen2.5-72B-Instruct",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "Qwen/Qwen2.5-7B-Instruct"
+    ]
     last_error = ""
-    
-    # 1-usul: Asosiy POST endpointi (2 marta urinish bilan)
-    post_url = f"https://{host}/openai"
-    for model_name in ["openai", "openai-fast", "llama", "mistral"]:
+    for model_name in models:
         try:
             payload = {
                 "model": model_name,
                 "messages": messages,
-                "seed": random.randint(1, 999999),
-                "private": True
+                "max_tokens": 1500,
+                "temperature": 0.7
             }
-            resp = requests.post(post_url, json=payload, headers=headers, timeout=25)
+            resp = requests.post(url, json=payload, headers=headers, timeout=30)
             if resp.status_code == 200:
                 data = resp.json()
                 reply = data.get("choices", [{}])[0].get("message", {}).get("content")
-                if reply and "rate limit" not in reply.lower():
+                if reply:
                     return reply, None
             else:
-                last_error = f"POST {resp.status_code}"
-                time.sleep(1.5)
+                last_error = f"HTTP {resp.status_code}: {resp.text[:80]}"
         except Exception as e:
-            last_error = str(e)[:50]
-            time.sleep(1.5)
+            last_error = str(e)[:60]
             continue
-
-    # 2-usul: Zaxira GET endpointi (URL buzilmasligi uchun tozalangan matn bilan)
-    clean_text = user_text.replace("\n", " ").replace("/", " ").strip()
-    short_prompt = f"O'zbek tilida javob ber: {clean_text}"
-    encoded_prompt = urllib.parse.quote(short_prompt, safe="")
-    
-    for model_name in ["openai", "llama"]:
-        try:
-            seed = random.randint(1, 999999)
-            get_url = f"https://{host}/{encoded_prompt}?model={model_name}&seed={seed}"
-            resp = requests.get(get_url, headers=headers, timeout=25)
-            if resp.status_code == 200 and resp.text.strip():
-                return resp.text.strip(), None
-            else:
-                last_error = f"GET {resp.status_code}"
-        except Exception as e:
-            last_error = str(e)[:50]
-            continue
-
     return None, last_error
 
 @bot.message_handler(commands=['start'])
@@ -196,7 +178,7 @@ def handle_all_messages(message):
 
     messages_to_send = [{"role": "system", "content": SYSTEM_PROMPT}] + chat_histories[chat_id]
 
-    ai_reply, err = ask_free_ai(messages_to_send, text)
+    ai_reply, err = ask_hf_ai(messages_to_send)
 
     if ai_reply:
         chat_histories[chat_id].append({"role": "assistant", "content": ai_reply})
