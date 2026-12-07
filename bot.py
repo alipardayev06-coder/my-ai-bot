@@ -1,6 +1,7 @@
 import os
 import time
 import threading
+import urllib.parse
 import requests
 from flask import Flask
 import telebot
@@ -46,11 +47,11 @@ def get_admin_keyboard():
     markup.add(btn1, btn2, btn3, btn4)
     return markup
 
-def ask_free_ai(messages):
-    url = "https://pollinations.ai"
+def ask_free_ai(messages, user_text):
+    # 1-usul: Rasmiy OpenAI-mos Pollinations endpointi
+    url = "https://text.pollinations.ai/openai"
     headers = {"Content-Type": "application/json"}
-    # Avval openai, ishlamasa llama modelini sinaymiz
-    for model_name in ["openai", "llama", "mistral"]:
+    for model_name in ["openai", "openai-fast", "llama", "mistral"]:
         try:
             payload = {
                 "model": model_name,
@@ -64,8 +65,20 @@ def ask_free_ai(messages):
                 if reply:
                     return reply
         except Exception as e:
-            print(f"Model xatosi ({model_name}): {e}")
+            print(f"POST xatosi ({model_name}): {e}")
             continue
+
+    # 2-usul: Zaxira to'g'ridan-to'g'ri GET endpoint
+    try:
+        prompt = f"{SYSTEM_PROMPT}\n\nFoydalanuvchi savoli: {user_text}"
+        encoded_prompt = urllib.parse.quote(prompt)
+        get_url = f"https://text.pollinations.ai/{encoded_prompt}?model=openai"
+        resp = requests.get(get_url, timeout=20)
+        if resp.status_code == 200 and resp.text.strip():
+            return resp.text.strip()
+    except Exception as e:
+        print(f"GET xatosi: {e}")
+
     return None
 
 @bot.message_handler(commands=['start'])
@@ -165,7 +178,7 @@ def handle_all_messages(message):
 
     messages_to_send = [{"role": "system", "content": SYSTEM_PROMPT}] + chat_histories[chat_id]
 
-    ai_reply = ask_free_ai(messages_to_send)
+    ai_reply = ask_free_ai(messages_to_send, text)
 
     if ai_reply:
         chat_histories[chat_id].append({"role": "assistant", "content": ai_reply})
