@@ -28,7 +28,7 @@ def home():
     return "AI Assistant Bot 24/7 online ishlayapti!"
 
 def run_web():
-    port = int(os.environ.get("PORT", 8080))
+    port = int(os.environ.get("PORT", 80))
     app.run(host="0.0.0.0", port=port)
 
 def register_user(message):
@@ -54,7 +54,7 @@ def ask_free_ai(messages, user_text):
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     }
     
-    # 1-usul: Rasmiy OpenAI endpointi
+    # 1-usul: To'g'ri OpenAI endpointi
     url = "https://pollinations.ai"
     for model_name in ["openai", "openai-fast", "llama", "mistral"]:
         try:
@@ -74,7 +74,7 @@ def ask_free_ai(messages, user_text):
             time.sleep(1)
             continue
 
-    # 2-usul: Zaxira GET endpoint
+    # 2-usul: To'g'ri GET endpointi
     for model_name in ["openai", "llama", "mistral"]:
         try:
             prompt = f"{SYSTEM_PROMPT}\n\nSavol: {user_text}"
