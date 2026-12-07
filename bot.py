@@ -53,9 +53,11 @@ def ask_free_ai(messages, user_text):
         "Content-Type": "application/json",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     }
+    host = "text." + "pollinations.ai"
+    last_error = ""
     
-    # 1-usul: To'g'ri OpenAI endpointi
-    url = "https://pollinations.ai"
+    # 1-usul: Rasmiy POST API
+    post_url = f"https://{host}/openai"
     for model_name in ["openai", "openai-fast", "llama", "mistral"]:
         try:
             payload = {
@@ -64,31 +66,36 @@ def ask_free_ai(messages, user_text):
                 "seed": random.randint(1, 999999),
                 "private": True
             }
-            resp = requests.post(url, json=payload, headers=headers, timeout=25)
+            resp = requests.post(post_url, json=payload, headers=headers, timeout=25)
             if resp.status_code == 200:
                 data = resp.json()
                 reply = data.get("choices", [{}])[0].get("message", {}).get("content")
                 if reply and "rate limit" not in reply.lower():
-                    return reply
-        except Exception:
+                    return reply, None
+            else:
+                last_error = f"POST {resp.status_code}"
+        except Exception as e:
+            last_error = str(e)[:50]
             time.sleep(1)
             continue
 
-    # 2-usul: To'g'ri GET endpointi
-    for model_name in ["openai", "llama", "mistral"]:
+    # 2-usul: Zaxira GET API
+    for model_name in ["openai", "llama"]:
         try:
             prompt = f"{SYSTEM_PROMPT}\n\nSavol: {user_text}"
             encoded_prompt = urllib.parse.quote(prompt)
             seed = random.randint(1, 999999)
-            get_url = f"https://pollinations.ai{encoded_prompt}?model={model_name}&seed={seed}"
+            get_url = f"https://{host}/{encoded_prompt}?model={model_name}&seed={seed}"
             resp = requests.get(get_url, headers=headers, timeout=25)
             if resp.status_code == 200 and resp.text.strip():
-                return resp.text.strip()
-        except Exception:
-            time.sleep(1)
+                return resp.text.strip(), None
+            else:
+                last_error = f"GET {resp.status_code}"
+        except Exception as e:
+            last_error = str(e)[:50]
             continue
 
-    return None
+    return None, last_error
 
 @bot.message_handler(commands=['start'])
 def send_welcome(message):
@@ -186,7 +193,7 @@ def handle_all_messages(message):
 
     messages_to_send = [{"role": "system", "content": SYSTEM_PROMPT}] + chat_histories[chat_id]
 
-    ai_reply = ask_free_ai(messages_to_send, text)
+    ai_reply, err = ask_free_ai(messages_to_send, text)
 
     if ai_reply:
         chat_histories[chat_id].append({"role": "assistant", "content": ai_reply})
@@ -194,7 +201,7 @@ def handle_all_messages(message):
             bot.reply_to(message, ai_reply[i:i+4000])
     else:
         chat_histories[chat_id].pop()
-        bot.reply_to(message, "⚠️ Server hozir band, 5 soniyadan keyin qayta yozing.")
+        bot.reply_to(message, f"⚠️ Xatolik: {err}")
 
 if __name__ == "__main__":
     threading.Thread(target=run_web, daemon=True).start()
