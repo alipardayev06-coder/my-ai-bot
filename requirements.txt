@@ -1,3 +1,4 @@
 pyTelegramBotAPI
-google-genai
+g4f
 flask
+curl_cffi
