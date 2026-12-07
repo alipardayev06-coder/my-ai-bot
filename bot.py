@@ -4,30 +4,35 @@ import threading
 from flask import Flask
 import telebot
 from telebot import types
-from google import genai
-from google.genai import types as genai_types
+from g4f.client import Client
 
-# Server sozlamalaridan kalitlarni olish
+# Server sozlamalaridan faqat Bot Tokenni olamiz
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
 bot = telebot.TeleBot(BOT_TOKEN)
-client = genai.Client(api_key=GEMINI_API_KEY)
+ai_client = Client()
 
 # Xotira va foydalanuvchilar bazasi
-chat_histories = {}      # Har bir foydalanuvchi uchun suhbat xotirasi
-users_db = {}            # Foydalanuvchilar ro'yxati: {user_id: {"name": ..., "username": ...}}
-admin_sessions = set()   # Admin rejimiga kirganlar ID si
-broadcast_wait = set()   # Xabar tarqatishni kutayotgan adminlar
+chat_histories = {}
+users_db = {}
+admin_sessions = set()
+broadcast_wait = set()
 
-# AI uchun asosiy ko'rsatma (Faqat o'zbek tilida aqlli javob berish)
+# AI uchun asosiy ko'rsatma
 SYSTEM_PROMPT = (
     "Sen foydalanuvchilarga yordam beruvchi aqlli, samimiy va bilimdon AI yordamchisan. "
-    "Barcha savollarga faqat o'zbek tilida (lotin alifbosida), aniq, tushunarli va ravon javob ber. "
-    "Agar foydalanuvchi boshqa tilda matn tarjima qilishni so'rasa, yordam ber, lekin tushuntirishni o'zbek tilida olib bor."
+    "Barcha savollarga faqat o'zbek tilida (lotin alifbosida), aniq, tushunarli va ravon javob ber."
 )
 
-# 24/7 ishlashi uchun Flask veb-serveri
+# Navbat bilan tekshiriladigan bepul AI modellar ro'yxati (biri band bo'lsa, keyingisi ishlaydi)
+FREE_MODELS = [
+    "gpt-4o-mini",
+    "llama-3.3-70b",
+    "gemini-1.5-flash",
+    "deepseek-chat"
+]
+
+# Server 24/7 o'chib qolmasligi uchun veb-server
 app = Flask(__name__)
 
 @app.route('/')
@@ -38,7 +43,6 @@ def run_web():
     port = int(os.environ.get("PORT", 8080))
     app.run(host="0.0.0.0", port=port)
 
-# Foydalanuvchini ro'yxatga olish funksiyasi
 def register_user(message):
     user = message.from_user
     if user.id not in users_db:
@@ -47,7 +51,6 @@ def register_user(message):
             "username": f"@{user.username}" if user.username else "Yo'q"
         }
 
-# Pastki admin tugmalarini yaratish
 def get_admin_keyboard():
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     btn1 = types.KeyboardButton("📊 Statistika")
@@ -57,7 +60,6 @@ def get_admin_keyboard():
     markup.add(btn1, btn2, btn3, btn4)
     return markup
 
-# /start buyrug'i
 @bot.message_handler(commands=['start'])
 def send_welcome(message):
     register_user(message)
@@ -65,17 +67,15 @@ def send_welcome(message):
     bot.reply_to(
         message,
         "Assalomu alaykum! Men sizning shaxsiy AI yordamchingizman.\n\n"
-        "Menga istalgan savolingizni yozing — men suhbat davomida oldingi gaplarimizni ham eslab qolaman.\n"
-        "Suhbat xotirasini tozalash uchun /clear buyrug'ini bosing."
+        "Menga istalgan savolingizni yozing — suhbat davomida oldingi gaplarimizni ham eslab qolaman.\n"
+        "Xotirani tozalash uchun /clear buyrug'ini bosing."
     )
 
-# /clear buyrug'i (xotirani tozalash)
 @bot.message_handler(commands=['clear'])
 def clear_history(message):
     chat_histories[message.chat.id] = []
-    bot.reply_to(message, "🧹 Suhbat xotirasi tozalandi! Yangi mavzuda gaplashishimiz mumkin.")
+    bot.reply_to(message, "🧹 Suhbat xotirasi tozalandi!")
 
-# Asosiy xabarlarni qayta ishlash
 @bot.message_handler(func=lambda message: True)
 def handle_all_messages(message):
     register_user(message)
@@ -83,17 +83,17 @@ def handle_all_messages(message):
     user_id = message.from_user.id
     text = message.text or ""
 
-    # 1. Admin panelga kirish (Maxfiy so'z: Aliboss)
+    # Admin panelga kirish (Maxfiy so'z: Aliboss)
     if text.strip() == "Aliboss":
         admin_sessions.add(user_id)
         bot.send_message(
             chat_id,
-            "👑 Admin panelga xush kelibsiz! Kerakli bo'limni pastdan tanlang:",
+            "👑 Admin panelga xush kelibsiz! Kerakli bo'limni tanlang:",
             reply_markup=get_admin_keyboard()
         )
         return
 
-    # 2. Admin panel tugmalari bilan ishlash
+    # Admin panel tugmalari bilan ishlash
     if user_id in admin_sessions:
         if text == "❌ Panelni yopish":
             admin_sessions.remove(user_id)
@@ -106,13 +106,11 @@ def handle_all_messages(message):
             return
 
         elif text == "📊 Statistika":
-            total_users = len(users_db)
-            active_chats = len(chat_histories)
             bot.send_message(
                 chat_id,
                 f"📊 **Bot statistikasi:**\n\n"
-                f"👤 Jami foydalanuvchilar: {total_users} ta\n"
-                f"💬 Faol suhbatlar: {active_chats} ta",
+                f"👤 Jami foydalanuvchilar: {len(users_db)} ta\n"
+                f"💬 Faol suhbatlar: {len(chat_histories)} ta",
                 parse_mode="Markdown"
             )
             return
@@ -141,57 +139,46 @@ def handle_all_messages(message):
                     sent_count += 1
                 except Exception:
                     pass
-            bot.send_message(chat_id, f"✅ Xabar {sent_count} ta foydalanuvchiga muvaffaqiyatli yuborildi!")
+            bot.send_message(chat_id, f"✅ Xabar {sent_count} ta foydalanuvchiga yuborildi!")
             return
 
-    # 3. Oddiy AI suhbati (Suhbat xotirasi bilan)
     if not text:
         bot.reply_to(message, "Iltimos, menga matn ko'rinishida savol yozing.")
         return
 
-    try:
-        bot.send_chat_action(chat_id, 'typing')
+    bot.send_chat_action(chat_id, 'typing')
 
-        # Foydalanuvchi xotirasini tekshirish
-        if chat_id not in chat_histories:
-            chat_histories[chat_id] = []
+    if chat_id not in chat_histories:
+        chat_histories[chat_id] = []
 
-        # Yangi xabarni xotiraga qo'shish
-        chat_histories[chat_id].append(
-            genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=text)])
-        )
+    chat_histories[chat_id].append({"role": "user", "content": text})
 
-        # Xotira juda kattalashib ketmasligi uchun oxirgi 10 ta xabarni saqlash
-        if len(chat_histories[chat_id]) > 10:
-            chat_histories[chat_id] = chat_histories[chat_id][-10:]
+    if len(chat_histories[chat_id]) > 8:
+        chat_histories[chat_id] = chat_histories[chat_id][-8:]
 
-        # Gemini AI ga so'rov yuborish
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=chat_histories[chat_id],
-            config=genai_types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                temperature=0.7
+    messages_to_send = [{"role": "system", "content": SYSTEM_PROMPT}] + chat_histories[chat_id]
+
+    ai_reply = None
+    # 4 ta modelni birma-bir sinab ko'ramiz, birortasi albatta javob beradi
+    for model_name in FREE_MODELS:
+        try:
+            response = ai_client.chat.completions.create(
+                model=model_name,
+                messages=messages_to_send
             )
-        )
+            if response and response.choices and response.choices[0].message.content:
+                ai_reply = response.choices[0].message.content
+                break
+        except Exception:
+            continue
 
-        ai_reply = response.text
-        if ai_reply:
-            # AI javobini ham xotiraga saqlash
-            chat_histories[chat_id].append(
-                genai_types.Content(role="model", parts=[genai_types.Part.from_text(text=ai_reply)])
-            )
-            # Telegram xabar limiti (4096 belgi) dan oshsa bo'lib yuborish
-            for i in range(0, len(ai_reply), 4000):
-                bot.reply_to(message, ai_reply[i:i+4000])
-        else:
-            bot.reply_to(message, "Kechirasiz, javob shakllantirib bo'lmadi.")
-
-    except Exception as e:
-        # Xatolik yuz bersa, oxirgi xabarni xotiradan olib tashlash (xotira buzilmasligi uchun)
-        if chat_histories.get(chat_id):
-            chat_histories[chat_id].pop()
-        bot.reply_to(message, f"⚠️ Texnik xatolik yuz berdi: {str(e)}")
+    if ai_reply:
+        chat_histories[chat_id].append({"role": "assistant", "content": ai_reply})
+        for i in range(0, len(ai_reply), 4000):
+            bot.reply_to(message, ai_reply[i:i+4000])
+    else:
+        chat_histories[chat_id].pop()
+        bot.reply_to(message, "⚠️ Hozir barcha bepul AI serverlar biroz band, 10 soniyadan keyin qayta yozing.")
 
 if __name__ == "__main__":
     threading.Thread(target=run_web, daemon=True).start()
