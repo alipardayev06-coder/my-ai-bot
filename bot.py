@@ -4,35 +4,32 @@ import threading
 from flask import Flask
 import telebot
 from telebot import types
+import g4f
 from g4f.client import Client
 
-# Server sozlamalaridan faqat Bot Tokenni olamiz
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 
 bot = telebot.TeleBot(BOT_TOKEN)
 ai_client = Client()
 
-# Xotira va foydalanuvchilar bazasi
 chat_histories = {}
 users_db = {}
 admin_sessions = set()
 broadcast_wait = set()
 
-# AI uchun asosiy ko'rsatma
 SYSTEM_PROMPT = (
     "Sen foydalanuvchilarga yordam beruvchi aqlli, samimiy va bilimdon AI yordamchisan. "
     "Barcha savollarga faqat o'zbek tilida (lotin alifbosida), aniq, tushunarli va ravon javob ber."
 )
 
-# Navbat bilan tekshiriladigan bepul AI modellar ro'yxati (biri band bo'lsa, keyingisi ishlaydi)
-FREE_MODELS = [
-    "gpt-4o-mini",
-    "llama-3.3-70b",
-    "gemini-1.5-flash",
-    "deepseek-chat"
+# Eng tez va API kalitsiz barqaror ishlaydigan provayderlar
+PROVIDERS_AND_MODELS = [
+    (g4f.Provider.PollinationsAI, "openai"),
+    (g4f.Provider.PollinationsAI, "llama"),
+    (g4f.Provider.Blackbox, "blackboxai"),
+    (g4f.Provider.DDG, "gpt-4o-mini"),
 ]
 
-# Server 24/7 o'chib qolmasligi uchun veb-server
 app = Flask(__name__)
 
 @app.route('/')
@@ -83,7 +80,7 @@ def handle_all_messages(message):
     user_id = message.from_user.id
     text = message.text or ""
 
-    # Admin panelga kirish (Maxfiy so'z: Aliboss)
+    # Admin panel (Maxfiy so'z: Aliboss)
     if text.strip() == "Aliboss":
         admin_sessions.add(user_id)
         bot.send_message(
@@ -93,7 +90,6 @@ def handle_all_messages(message):
         )
         return
 
-    # Admin panel tugmalari bilan ishlash
     if user_id in admin_sessions:
         if text == "❌ Panelni yopish":
             admin_sessions.remove(user_id)
@@ -159,17 +155,18 @@ def handle_all_messages(message):
     messages_to_send = [{"role": "system", "content": SYSTEM_PROMPT}] + chat_histories[chat_id]
 
     ai_reply = None
-    # 4 ta modelni birma-bir sinab ko'ramiz, birortasi albatta javob beradi
-    for model_name in FREE_MODELS:
+    for provider, model_name in PROVIDERS_AND_MODELS:
         try:
             response = ai_client.chat.completions.create(
                 model=model_name,
+                provider=provider,
                 messages=messages_to_send
             )
             if response and response.choices and response.choices[0].message.content:
                 ai_reply = response.choices[0].message.content
                 break
-        except Exception:
+        except Exception as e:
+            print(f"Provayder xatosi ({model_name}): {e}")
             continue
 
     if ai_reply:
@@ -178,7 +175,7 @@ def handle_all_messages(message):
             bot.reply_to(message, ai_reply[i:i+4000])
     else:
         chat_histories[chat_id].pop()
-        bot.reply_to(message, "⚠️ Hozir barcha bepul AI serverlar biroz band, 10 soniyadan keyin qayta yozing.")
+        bot.reply_to(message, "⚠️ Server hozir band, iltimos xabaringizni qayta yuboring.")
 
 if __name__ == "__main__":
     threading.Thread(target=run_web, daemon=True).start()
