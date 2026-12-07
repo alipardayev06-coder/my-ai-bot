@@ -48,6 +48,30 @@ def get_admin_keyboard():
     markup.add(btn1, btn2, btn3, btn4)
     return markup
 
+def get_working_hf_models(headers):
+    host = "router." + "huggingface.co"
+    # Avval serverdan hozir ishlab turgan haqiqiy modellarni olamiz
+    try:
+        r = requests.get(f"https://{host}/v1/models", headers=headers, timeout=10)
+        if r.status_code == 200:
+            items = r.json().get("data", [])
+            live_models = [m["id"] for m in items if "id" in m]
+            # Eng aqlli modellarni oldinga o'tkazamiz
+            preferred = [m for m in live_models if any(k in m.lower() for k in ["llama-3", "qwen", "gemma", "mistral", "deepseek"])]
+            if preferred:
+                return preferred[:6]
+            if live_models:
+                return live_models[:6]
+    except Exception:
+        pass
+    # Zaxira ro'yxat
+    return [
+        "meta-llama/Llama-3.1-8B-Instruct",
+        "Qwen/Qwen2.5-72B-Instruct",
+        "google/gemma-2-9b-it",
+        "mistralai/Mistral-7B-Instruct-v0.3"
+    ]
+
 def ask_hf_ai(messages):
     host = "router." + "huggingface.co"
     url = f"https://{host}/v1/chat/completions"
@@ -55,11 +79,7 @@ def ask_hf_ai(messages):
         "Authorization": f"Bearer {HF_TOKEN}",
         "Content-Type": "application/json"
     }
-    models = [
-        "Qwen/Qwen2.5-72B-Instruct",
-        "meta-llama/Llama-3.3-70B-Instruct",
-        "Qwen/Qwen2.5-7B-Instruct"
-    ]
+    models = get_working_hf_models(headers)
     last_error = ""
     for model_name in models:
         try:
@@ -76,7 +96,7 @@ def ask_hf_ai(messages):
                 if reply:
                     return reply, None
             else:
-                last_error = f"HTTP {resp.status_code}: {resp.text[:80]}"
+                last_error = f"{model_name}: {resp.status_code}"
         except Exception as e:
             last_error = str(e)[:60]
             continue
