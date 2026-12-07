@@ -1,4 +1,3 @@
 pyTelegramBotAPI
-g4f
+requests
 flask
-curl_cffi
