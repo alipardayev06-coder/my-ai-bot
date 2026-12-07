@@ -56,7 +56,7 @@ def ask_free_ai(messages, user_text):
     host = "text." + "pollinations.ai"
     last_error = ""
     
-    # 1-usul: Rasmiy POST API
+    # 1-usul: Asosiy POST endpointi (2 marta urinish bilan)
     post_url = f"https://{host}/openai"
     for model_name in ["openai", "openai-fast", "llama", "mistral"]:
         try:
@@ -74,16 +74,19 @@ def ask_free_ai(messages, user_text):
                     return reply, None
             else:
                 last_error = f"POST {resp.status_code}"
+                time.sleep(1.5)
         except Exception as e:
             last_error = str(e)[:50]
-            time.sleep(1)
+            time.sleep(1.5)
             continue
 
-    # 2-usul: Zaxira GET API
+    # 2-usul: Zaxira GET endpointi (URL buzilmasligi uchun tozalangan matn bilan)
+    clean_text = user_text.replace("\n", " ").replace("/", " ").strip()
+    short_prompt = f"O'zbek tilida javob ber: {clean_text}"
+    encoded_prompt = urllib.parse.quote(short_prompt, safe="")
+    
     for model_name in ["openai", "llama"]:
         try:
-            prompt = f"{SYSTEM_PROMPT}\n\nSavol: {user_text}"
-            encoded_prompt = urllib.parse.quote(prompt)
             seed = random.randint(1, 999999)
             get_url = f"https://{host}/{encoded_prompt}?model={model_name}&seed={seed}"
             resp = requests.get(get_url, headers=headers, timeout=25)
